@@ -1,14 +1,10 @@
 create table if not exists public.neom_music_admins (
   user_id uuid primary key references auth.users (id) on delete cascade,
-  singleton_key boolean not null default true,
   created_at timestamptz not null default now()
 );
 
-alter table public.neom_music_admins
-  add column if not exists singleton_key boolean not null default true;
-
-create unique index if not exists neom_music_admins_singleton_idx
-  on public.neom_music_admins (singleton_key);
+create unique index if not exists neom_music_admins_single_owner_idx
+  on public.neom_music_admins ((true));
 
 create table if not exists public.neom_music_tracks (
   id uuid primary key default gen_random_uuid(),
@@ -32,7 +28,7 @@ create index if not exists neom_music_tracks_uploader_status_idx
 create table if not exists public.neom_site_settings (
   id smallint primary key default 1 check (id = 1),
   uploads_enabled boolean not null default true,
-  announcement text not null default '',
+  announcement text not null default '' check (char_length(announcement) <= 500),
   updated_at timestamptz not null default now(),
   updated_by uuid references auth.users (id)
 );
@@ -67,25 +63,41 @@ grant execute on function public.is_neom_music_admin() to anon, authenticated;
 
 create or replace function public.neom_music_upload_quota_available()
 returns boolean
-language sql
-stable
+language plpgsql
+volatile
 security definer
 set search_path = ''
 as $$
-  select
-    (select auth.uid()) is not null
-    and exists (
-      select 1 from public.neom_site_settings
-      where id = 1 and uploads_enabled
-    )
-    and not exists (
-      select 1 from public.neom_music_contributor_restrictions
-      where user_id = (select auth.uid())
-    )
-    and (select count(*) from public.neom_music_tracks
-      where uploader_id = (select auth.uid())) < 10
-    and (select count(*) from public.neom_music_tracks
-      where uploader_id = (select auth.uid()) and status = 'pending') < 3;
+declare
+  current_user_id uuid := auth.uid();
+  total_count bigint;
+  pending_count bigint;
+begin
+  if current_user_id is null then
+    return false;
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(current_user_id::text, 0)
+  );
+
+  if not exists (
+    select 1 from public.neom_site_settings
+    where id = 1 and uploads_enabled
+  ) or exists (
+    select 1 from public.neom_music_contributor_restrictions
+    where user_id = current_user_id
+  ) then
+    return false;
+  end if;
+
+  select count(*), count(*) filter (where status = 'pending')
+  into total_count, pending_count
+  from public.neom_music_tracks
+  where uploader_id = current_user_id;
+
+  return total_count < 10 and pending_count < 3;
+end;
 $$;
 
 revoke all on function public.neom_music_upload_quota_available() from public;
@@ -129,9 +141,13 @@ alter table public.neom_music_tracks enable row level security;
 alter table public.neom_site_settings enable row level security;
 alter table public.neom_music_contributor_restrictions enable row level security;
 
+revoke all on public.neom_music_admins from anon, public;
+revoke all on public.neom_music_tracks from anon, public;
+revoke all on public.neom_site_settings from anon, public;
+revoke all on public.neom_music_contributor_restrictions from anon, public;
+
 grant select on public.neom_music_admins to authenticated;
 grant select, insert, update, delete on public.neom_music_tracks to authenticated;
-revoke select on public.neom_site_settings from anon;
 grant select on public.neom_site_settings to authenticated;
 grant update on public.neom_site_settings to authenticated;
 grant select, insert, update, delete on public.neom_music_contributor_restrictions to authenticated;
@@ -169,6 +185,7 @@ as
   from public.neom_site_settings
   where id = 1;
 
+revoke all on public.neom_public_site_settings from public;
 grant select on public.neom_public_site_settings to anon, authenticated;
 
 drop policy if exists "Admins can manage contributor restrictions" on public.neom_music_contributor_restrictions;
@@ -201,6 +218,7 @@ as
       where restriction.user_id = track.uploader_id
     );
 
+revoke all on public.neom_approved_music_tracks from public;
 grant select on public.neom_approved_music_tracks to anon, authenticated;
 
 drop policy if exists "Admins can review music submissions" on public.neom_music_tracks;
