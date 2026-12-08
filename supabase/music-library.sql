@@ -1,7 +1,14 @@
 create table if not exists public.neom_music_admins (
   user_id uuid primary key references auth.users (id) on delete cascade,
+  singleton_key boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+alter table public.neom_music_admins
+  add column if not exists singleton_key boolean not null default true;
+
+create unique index if not exists neom_music_admins_singleton_idx
+  on public.neom_music_admins (singleton_key);
 
 create table if not exists public.neom_music_tracks (
   id uuid primary key default gen_random_uuid(),
@@ -21,6 +28,25 @@ create table if not exists public.neom_music_tracks (
 
 create index if not exists neom_music_tracks_uploader_status_idx
   on public.neom_music_tracks (uploader_id, status, created_at desc);
+
+create table if not exists public.neom_site_settings (
+  id smallint primary key default 1 check (id = 1),
+  uploads_enabled boolean not null default true,
+  announcement text not null default '',
+  updated_at timestamptz not null default now(),
+  updated_by uuid references auth.users (id)
+);
+
+insert into public.neom_site_settings (id)
+values (1)
+on conflict (id) do nothing;
+
+create table if not exists public.neom_music_contributor_restrictions (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  reason text not null default '',
+  created_at timestamptz not null default now(),
+  created_by uuid references auth.users (id)
+);
 
 create or replace function public.is_neom_music_admin()
 returns boolean
@@ -48,6 +74,14 @@ set search_path = ''
 as $$
   select
     (select auth.uid()) is not null
+    and exists (
+      select 1 from public.neom_site_settings
+      where id = 1 and uploads_enabled
+    )
+    and not exists (
+      select 1 from public.neom_music_contributor_restrictions
+      where user_id = (select auth.uid())
+    )
     and (select count(*) from public.neom_music_tracks
       where uploader_id = (select auth.uid())) < 10
     and (select count(*) from public.neom_music_tracks
@@ -57,11 +91,50 @@ $$;
 revoke all on function public.neom_music_upload_quota_available() from public;
 grant execute on function public.neom_music_upload_quota_available() to authenticated;
 
+create or replace function public.neom_music_admin_contributors()
+returns table (
+  user_id uuid,
+  email text,
+  total_submissions bigint,
+  pending_submissions bigint,
+  approved_submissions bigint,
+  restricted boolean
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    users.id,
+    users.email::text,
+    count(track.id),
+    count(track.id) filter (where track.status = 'pending'),
+    count(track.id) filter (where track.status = 'approved'),
+    restriction.user_id is not null
+  from auth.users as users
+  join public.neom_music_tracks as track on track.uploader_id = users.id
+  left join public.neom_music_contributor_restrictions as restriction
+    on restriction.user_id = users.id
+  where (select public.is_neom_music_admin())
+  group by users.id, users.email, restriction.user_id
+  order by max(track.created_at) desc;
+$$;
+
+revoke all on function public.neom_music_admin_contributors() from public;
+grant execute on function public.neom_music_admin_contributors() to authenticated;
+
 alter table public.neom_music_admins enable row level security;
 alter table public.neom_music_tracks enable row level security;
+alter table public.neom_site_settings enable row level security;
+alter table public.neom_music_contributor_restrictions enable row level security;
 
 grant select on public.neom_music_admins to authenticated;
 grant select, insert, update, delete on public.neom_music_tracks to authenticated;
+revoke select on public.neom_site_settings from anon;
+grant select on public.neom_site_settings to authenticated;
+grant update on public.neom_site_settings to authenticated;
+grant select, insert, update, delete on public.neom_music_contributor_restrictions to authenticated;
 
 drop policy if exists "Admins can read music admins" on public.neom_music_admins;
 create policy "Admins can read music admins"
@@ -76,6 +149,33 @@ create policy "Contributors and admins can read private submissions"
     uploader_id = (select auth.uid())
     or (select public.is_neom_music_admin())
   );
+
+drop policy if exists "Public can read Neom site settings" on public.neom_site_settings;
+drop policy if exists "Admins can read Neom site settings" on public.neom_site_settings;
+create policy "Admins can read Neom site settings"
+  on public.neom_site_settings for select to authenticated
+  using ((select public.is_neom_music_admin()));
+
+drop policy if exists "Admins can update Neom site settings" on public.neom_site_settings;
+create policy "Admins can update Neom site settings"
+  on public.neom_site_settings for update to authenticated
+  using ((select public.is_neom_music_admin()))
+  with check ((select public.is_neom_music_admin()));
+
+create or replace view public.neom_public_site_settings
+with (security_barrier = true)
+as
+  select id, uploads_enabled, announcement
+  from public.neom_site_settings
+  where id = 1;
+
+grant select on public.neom_public_site_settings to anon, authenticated;
+
+drop policy if exists "Admins can manage contributor restrictions" on public.neom_music_contributor_restrictions;
+create policy "Admins can manage contributor restrictions"
+  on public.neom_music_contributor_restrictions for all to authenticated
+  using ((select public.is_neom_music_admin()))
+  with check ((select public.is_neom_music_admin()));
 
 drop policy if exists "Signed-in users can submit rights-cleared tracks for review" on public.neom_music_tracks;
 create policy "Signed-in users can submit rights-cleared tracks for review"
@@ -93,9 +193,13 @@ create policy "Signed-in users can submit rights-cleared tracks for review"
 create or replace view public.neom_approved_music_tracks
 with (security_barrier = true)
 as
-  select id, title, artist, contributor_initial, license_name, license_reference, storage_path, created_at
-  from public.neom_music_tracks
-  where status = 'approved';
+  select track.id, track.title, track.artist, track.contributor_initial, track.license_name, track.license_reference, track.storage_path, track.created_at
+  from public.neom_music_tracks as track
+  where track.status = 'approved'
+    and not exists (
+      select 1 from public.neom_music_contributor_restrictions as restriction
+      where restriction.user_id = track.uploader_id
+    );
 
 grant select on public.neom_approved_music_tracks to anon, authenticated;
 

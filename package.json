@@ -1,0 +1,21 @@
+{
+  "name": "neom-chess",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "npm run build:tailwind && npm run build:admin",
+    "build:tailwind": "tailwindcss -i ./tailwind.input.css -o ./tailwind.css --minify",
+    "build:admin": "vite build --config admin-app/vite.config.js",
+    "dev:admin": "vite --config admin-app/vite.config.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.57.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.13",
+    "tailwindcss": "^4.1.13",
+    "vite": "^7.1.7"
+  }
+}

@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@import "./style.css" layer(components);
+
+@source "./index.html";
+@source "./chess.js";
+@source "./admin-app";
+
+@theme {
+  --color-neom-bg: #090d13;
+  --color-neom-panel: #111821;
+  --color-neom-accent: #8be3cf;
+}

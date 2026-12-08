@@ -26,7 +26,10 @@
       [110.00, 164.81, 220.00, 293.66], [87.31, 146.83, 196.00, 261.63]
     ] }
   };
-  const musicLibrary = { client: null, user: null, isAdmin: false, tracks: [] };
+  const musicLibrary = {
+    client: null, user: null, isAdmin: false, tracks: [],
+    siteSettings: { uploads_enabled: true, announcement: "" }
+  };
   const saved = readSaved();
   const settings = Object.assign({
     effects: true, sounds: true, music: true, musicPreferenceSet: false, reducedMotion: false,
@@ -811,6 +814,8 @@
       <p>Tracks stay private during review. Only submit music you own or have explicit permission to make publicly available. Approved tracks are playable by visitors, who may be able to copy the audio.</p>
       <div id="music-library-notice" class="music-library-notice" role="status" aria-live="polite">Connecting to the library…</div>
       <a class="music-setup-link" href="https://github.com/javaworker888-design/neom-chess/blob/main/SUPABASE_SETUP.md" target="_blank" rel="noopener noreferrer">One-time setup guide ↗</a>
+      <a class="music-setup-link hidden" id="music-admin-link" href="admin/">Owner console ↗</a>
+      <p class="music-library-notice hidden" id="music-site-announcement"></p>
       <section id="music-auth-panel" class="music-library-section">
         <h3>Sign in to contribute</h3>
         <label class="music-form-field">EMAIL<input id="music-auth-email" type="email" autocomplete="email" required></label>
@@ -926,6 +931,10 @@
         .select("id,title,artist,contributor_initial,license_name,license_reference,storage_path,created_at")
         .order("created_at", { ascending: false }).limit(100);
       if (approvedError) throw approvedError;
+      const { data: settingsData, error: settingsError } = await musicLibrary.client
+        .from("neom_public_site_settings").select("uploads_enabled,announcement").eq("id", 1).single();
+      if (settingsError) throw settingsError;
+      musicLibrary.siteSettings = settingsData;
       let privateTracks = [];
       if (musicLibrary.user) {
         let query = musicLibrary.client.from("neom_music_tracks")
@@ -953,6 +962,8 @@
       if (root?.isConnected) {
         const message = error.message?.includes("neom_music_tracks")
           || error.message?.includes("neom_approved_music_tracks")
+          || error.message?.includes("neom_site_settings")
+          || error.message?.includes("neom_public_site_settings")
           || error.message?.includes("schema cache")
           ? "Database setup is still needed. Run supabase/music-library.sql in your Supabase SQL Editor."
           : `Could not load the shared library: ${error.message || "Unknown error"}`;
@@ -968,6 +979,18 @@
     $("#community-track-form", root).classList.toggle("hidden", !isSignedIn);
     $("#music-submission-help", root).classList.toggle("hidden", !isSignedIn);
     $("#music-admin-review", root).classList.toggle("hidden", !musicLibrary.isAdmin);
+    $("#music-admin-link", root).classList.toggle("hidden", !musicLibrary.isAdmin);
+    const announcement = $("#music-site-announcement", root);
+    announcement.textContent = musicLibrary.siteSettings.announcement || "";
+    announcement.classList.toggle("hidden", !announcement.textContent);
+    const submitButton = $("#community-track-form [type='submit']", root);
+    submitButton.disabled = !musicLibrary.siteSettings.uploads_enabled;
+    submitButton.title = musicLibrary.siteSettings.uploads_enabled ? "" : "New submissions are temporarily paused.";
+    if (!musicLibrary.siteSettings.uploads_enabled) {
+      submitButton.textContent = "Submissions are paused";
+    } else {
+      submitButton.textContent = "Submit for admin review";
+    }
     setMusicLibraryNotice(root, noticeMessage, isError);
     const approved = musicLibrary.tracks.filter(track => track.status === "approved");
     const approvedList = $("#music-library-approved", root);
@@ -1003,6 +1026,10 @@
     }
     if (!musicLibrary.user || fields.get("rightsConfirmed") !== "on") {
       setMusicLibraryNotice(root, "Sign in and confirm your public-streaming rights before submitting.", true);
+      return;
+    }
+    if (!musicLibrary.siteSettings.uploads_enabled) {
+      setMusicLibraryNotice(root, "New community music submissions are paused by the site owner.", true);
       return;
     }
     const extension = file.name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "audio";
