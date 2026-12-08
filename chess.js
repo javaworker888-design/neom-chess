@@ -26,6 +26,7 @@
       [110.00, 164.81, 220.00, 293.66], [87.31, 146.83, 196.00, 261.63]
     ] }
   };
+  const musicLibrary = { client: null, user: null, isAdmin: false, tracks: [] };
   const saved = readSaved();
   const settings = Object.assign({
     effects: true, sounds: true, music: true, musicPreferenceSet: false, reducedMotion: false,
@@ -47,7 +48,7 @@
     mode: "local", aiLevel: settings.botLevel, names: saved.names || { w: "Alex", b: "Jordan" },
     baseTime: 0, clocks: { w: 0, b: 0 }, lastTick: Date.now(),
     paused: false, ended: false, timer: null, aiTimer: null, audioContext: null, musicUrl: null,
-    musicTracks: [], musicIndex: settings.musicTrack, musicNodes: [], musicGain: null, musicTimer: null,
+    musicTracks: [], sharedMusicTracks: [], musicIndex: settings.musicTrack, musicNodes: [], musicGain: null, musicTimer: null,
     musicName: musicPresets[String(settings.musicTrack)].name
   };
   game.repetition.set(positionKey(game), 1);
@@ -725,7 +726,8 @@
           <h3 id="music-panel-title">♫ MUSIC</h3>
           ${settingSwitch("music", "Background music", "Toggle anytime with the ♫ button in the header", settings.music)}
           <div class="setting-row"><div>Music volume</div><div class="setting-control"><input id="music-volume" type="range" min="0" max="100" value="${settings.musicVolume}" aria-label="Music volume"></div></div>
-          <div class="setting-row"><div>Playlist<small>Three originals included · add up to 3 local files</small><label class="music-upload-label" for="music-upload">＋ ADD MUSIC FILES</label></div><div class="setting-control"><select id="music-track-select" aria-label="Select background music">${musicTrackOptionsHtml()}</select><span id="music-name" class="music-name" aria-live="polite">${escapeHtml(musicStatusText())}</span></div></div>
+          <div class="setting-row"><div>Playlist<small>Three originals, shared tracks, or local files</small><label class="music-upload-label" for="music-upload">＋ ADD MUSIC FILES</label></div><div class="setting-control"><select id="music-track-select" aria-label="Select background music">${musicTrackOptionsHtml()}</select><span id="music-name" class="music-name" aria-live="polite">${escapeHtml(musicStatusText())}</span></div></div>
+          <button type="button" class="music-library-open" id="settings-community-music">COMMUNITY MUSIC · UPLOAD &amp; REVIEW</button>
         </section>
         <section class="settings-panel" aria-labelledby="bot-panel-title">
           <h3 id="bot-panel-title">♟ CHESS BOT</h3>
@@ -770,6 +772,7 @@
       settings.pieceStyle = e.target.value; $("#setup-piece-style").value = settings.pieceStyle; persist(); renderAll();
     });
     $("#music-track-select").addEventListener("change", e => setMusicTrack(Number(e.target.value)));
+    $("#settings-community-music").addEventListener("click", openMusicLibrary);
     $("#bot-mastery").addEventListener("change", e => {
       game.aiLevel = settings.botLevel = e.target.value;
       $("#ai-level").value = game.aiLevel;
@@ -799,7 +802,263 @@
       `<option value="${id}">${escapeHtml(musicPresets[id].name)}</option>`
     ).join("") + game.musicTracks.map((track, index) =>
       `<option value="${index}">${escapeHtml(track.name)}</option>`
+    ).join("") + game.sharedMusicTracks.map((track, index) =>
+      `<option value="${2000 + index}">${escapeHtml(track.title)} · community</option>`
     ).join("");
+  }
+  function openMusicLibrary() {
+    openModal(`<div class="modal-kicker">COMMUNITY MUSIC</div><h2>Share cleared tracks</h2>
+      <p>Tracks stay private during review. Only submit music you own or have explicit permission to make publicly available. Approved tracks are playable by visitors, who may be able to copy the audio.</p>
+      <div id="music-library-notice" class="music-library-notice" role="status" aria-live="polite">Connecting to the library…</div>
+      <a class="music-setup-link" href="https://github.com/javaworker888-design/neom-chess/blob/main/SUPABASE_SETUP.md" target="_blank" rel="noopener noreferrer">One-time setup guide ↗</a>
+      <section id="music-auth-panel" class="music-library-section">
+        <h3>Sign in to contribute</h3>
+        <label class="music-form-field">EMAIL<input id="music-auth-email" type="email" autocomplete="email" required></label>
+        <label class="music-form-field">PASSWORD<input id="music-auth-password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <div class="music-library-actions"><button type="button" class="secondary-button" id="music-sign-in">Sign in</button><button type="button" class="secondary-button" id="music-sign-up">Create account</button></div>
+      </section>
+      <section id="music-account-panel" class="music-library-section hidden">
+        <div class="music-account-row"><span id="music-account-label"></span><button type="button" class="secondary-button" id="music-sign-out">Sign out</button></div>
+        <form id="community-track-form" class="hidden">
+          <h3>Submit a track for review</h3>
+          <label class="music-form-field">TRACK TITLE<input name="title" maxlength="100" required></label>
+          <label class="music-form-field">ARTIST / CREATOR<input name="artist" maxlength="100"></label>
+          <label class="music-form-field">YOUR FIRST INITIAL<input name="initial" maxlength="1" minlength="1" autocomplete="off" required></label>
+          <label class="music-form-field">LICENSE TYPE<select name="licenseName" required><option value="">Choose license or permission</option><option>Original — I own the recording and composition</option><option>Creative Commons license</option><option>Written permission from the rights holder</option><option>Other explicit redistribution license</option></select></label>
+          <label class="music-form-field">LICENSE / PERMISSION REFERENCE<textarea name="licenseReference" minlength="12" maxlength="1000" required placeholder="Link to the license or describe the written permission"></textarea></label>
+          <label class="music-form-field">AUDIO FILE · MAX 20 MB<input name="audioFile" type="file" accept="audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/webm,audio/aac,audio/flac" required></label>
+          <label class="music-rights-check"><input name="rightsConfirmed" type="checkbox" required><span>I have rights to make this exact recording and its underlying composition available for public streaming, and the details above are accurate.</span></label>
+          <button type="submit" class="primary-button">Submit for admin review</button>
+        </form>
+        <p id="music-submission-help" class="music-library-muted hidden">Uploads stay private until a moderator checks the license and approves them.</p>
+      </section>
+      <section class="music-library-section"><h3>Approved community tracks</h3><div id="music-library-approved" class="music-track-list"></div></section>
+      <section id="music-my-submissions" class="music-library-section hidden"><h3>Your pending submissions</h3><div id="music-library-mine" class="music-track-list"></div></section>
+      <section id="music-admin-review" class="music-library-section hidden"><h3>Admin review queue</h3><p class="music-library-muted">Verify the rights and license reference before approving. Remove submissions that cannot be verified.</p><div id="music-library-review" class="music-track-list"></div></section>`,
+      [{ label: "Done", action: "close", primary: true }], "wide");
+    const root = $("#modal-root .modal");
+    $("#music-sign-in").addEventListener("click", () => authenticateMusicContributor("sign-in", root));
+    $("#music-sign-up").addEventListener("click", () => authenticateMusicContributor("sign-up", root));
+    $("#music-sign-out").addEventListener("click", async () => {
+      const { error } = await musicLibrary.client.auth.signOut();
+      if (error) setMusicLibraryNotice(root, error.message, true);
+      else await refreshMusicLibrary(root, "Signed out.");
+    });
+    $("#community-track-form").addEventListener("submit", event => submitCommunityTrack(event, root));
+    root.addEventListener("click", event => {
+      const play = event.target.closest("[data-community-play]");
+      if (play) {
+        const index = game.sharedMusicTracks.findIndex(track => track.id === play.dataset.communityPlay);
+        if (index >= 0) {
+          setMusicTrack(2000 + index);
+          $("#modal-root [data-action='close']")?.click();
+        }
+        return;
+      }
+      const approve = event.target.closest("[data-community-approve]");
+      if (approve) reviewCommunityTrack(approve.dataset.communityApprove, "approve", root);
+      const remove = event.target.closest("[data-community-remove]");
+      if (remove) reviewCommunityTrack(remove.dataset.communityRemove, "remove", root);
+    });
+    refreshMusicLibrary(root);
+  }
+  function setMusicLibraryNotice(root, message, isError = false) {
+    const notice = $("#music-library-notice", root);
+    if (!notice) return;
+    notice.textContent = message;
+    notice.classList.toggle("error", isError);
+  }
+  async function initializeMusicLibrary() {
+    const config = window.NEOM_SUPABASE_CONFIG;
+    if (!config?.url || !config?.publishableKey || !window.supabase?.createClient) return;
+    musicLibrary.client = window.supabase.createClient(config.url, config.publishableKey);
+    musicLibrary.client.auth.onAuthStateChange((_event, session) => {
+      musicLibrary.user = session?.user || null;
+      refreshMusicLibrary($("#modal-root .modal"));
+    });
+    await refreshMusicLibrary();
+  }
+  async function authenticateMusicContributor(action, root) {
+    if (!musicLibrary.client) {
+      setMusicLibraryNotice(root, "Community music is not configured yet.", true);
+      return;
+    }
+    const email = $("#music-auth-email", root).value.trim();
+    const password = $("#music-auth-password", root).value;
+    if (!email || password.length < 8) {
+      setMusicLibraryNotice(root, "Enter a valid email and a password of at least 8 characters.", true);
+      return;
+    }
+    setMusicLibraryNotice(root, action === "sign-up" ? "Creating account…" : "Signing in…");
+    const result = action === "sign-up"
+      ? await musicLibrary.client.auth.signUp({
+        email, password, options: { emailRedirectTo: "https://javaworker888-design.github.io/neom-chess/" }
+      })
+      : await musicLibrary.client.auth.signInWithPassword({ email, password });
+    if (result.error) {
+      setMusicLibraryNotice(root, result.error.message, true);
+      return;
+    }
+    if (action === "sign-up" && !result.data.session) {
+      setMusicLibraryNotice(root, "Check your email to confirm your account, then sign in here.");
+      return;
+    }
+    await refreshMusicLibrary(root, action === "sign-up" ? "Account created." : "Signed in.");
+  }
+  async function refreshMusicLibrary(root = null, noticeMessage = "") {
+    if (!musicLibrary.client) {
+      setMusicLibraryNotice(root, "Community uploads are not configured. Local music and built-in tracks still work.");
+      return;
+    }
+    if (root?.isConnected) setMusicLibraryNotice(root, "Loading community library…");
+    try {
+      const { data: sessionData, error: sessionError } = await musicLibrary.client.auth.getSession();
+      if (sessionError) throw sessionError;
+      musicLibrary.user = sessionData.session?.user || null;
+      musicLibrary.isAdmin = false;
+      if (musicLibrary.user) {
+        const { data: adminResult, error: adminError } = await musicLibrary.client.rpc("is_neom_music_admin");
+        if (adminError) throw adminError;
+        musicLibrary.isAdmin = adminResult === true;
+      }
+      const { data: approvedData, error: approvedError } = await musicLibrary.client.from("neom_approved_music_tracks")
+        .select("id,title,artist,contributor_initial,license_name,license_reference,storage_path,created_at")
+        .order("created_at", { ascending: false }).limit(100);
+      if (approvedError) throw approvedError;
+      let privateTracks = [];
+      if (musicLibrary.user) {
+        let query = musicLibrary.client.from("neom_music_tracks")
+          .select("id,title,artist,contributor_initial,license_name,license_reference,storage_path,uploader_id,status,created_at")
+          .order("created_at", { ascending: false }).limit(100);
+        if (!musicLibrary.isAdmin) query = query.eq("uploader_id", musicLibrary.user.id).eq("status", "pending");
+        const { data, error } = await query;
+        if (error) throw error;
+        privateTracks = data || [];
+      }
+      const rows = musicLibrary.isAdmin
+        ? privateTracks
+        : [...(approvedData || []).map(track => ({ ...track, status: "approved" })), ...privateTracks];
+      const tracks = await Promise.all(rows.map(async track => {
+        if (track.status !== "approved" && !musicLibrary.isAdmin) return { ...track, signedUrl: "" };
+        const { data: signed, error: signedError } = await musicLibrary.client.storage
+          .from("neom-music").createSignedUrl(track.storage_path, 3600);
+        return { ...track, signedUrl: signedError ? "" : signed.signedUrl };
+      }));
+      musicLibrary.tracks = tracks;
+      game.sharedMusicTracks = tracks.filter(track => track.status === "approved" && track.signedUrl);
+      syncMusicTrackSelectors();
+      if (root?.isConnected) renderMusicLibrary(root, noticeMessage || "Library is up to date.");
+    } catch (error) {
+      if (root?.isConnected) {
+        const message = error.message?.includes("neom_music_tracks")
+          || error.message?.includes("neom_approved_music_tracks")
+          || error.message?.includes("schema cache")
+          ? "Database setup is still needed. Run supabase/music-library.sql in your Supabase SQL Editor."
+          : `Could not load the shared library: ${error.message || "Unknown error"}`;
+        renderMusicLibrary(root, message, true);
+      }
+    }
+  }
+  function renderMusicLibrary(root, noticeMessage, isError = false) {
+    const isSignedIn = Boolean(musicLibrary.user);
+    $("#music-auth-panel", root).classList.toggle("hidden", isSignedIn);
+    $("#music-account-panel", root).classList.toggle("hidden", !isSignedIn);
+    $("#music-account-label", root).textContent = isSignedIn ? `Signed in · ${musicLibrary.user.email}` : "";
+    $("#community-track-form", root).classList.toggle("hidden", !isSignedIn);
+    $("#music-submission-help", root).classList.toggle("hidden", !isSignedIn);
+    $("#music-admin-review", root).classList.toggle("hidden", !musicLibrary.isAdmin);
+    setMusicLibraryNotice(root, noticeMessage, isError);
+    const approved = musicLibrary.tracks.filter(track => track.status === "approved");
+    const approvedList = $("#music-library-approved", root);
+    approvedList.innerHTML = approved.length ? approved.map(track =>
+      `<article class="music-track-row"><div><b>${escapeHtml(track.title)}</b><small>${escapeHtml(track.artist || "Independent creator")} · ${escapeHtml(track.license_name)} · added by ${escapeHtml(track.contributor_initial)} · ${escapeHtml(formatTrackDate(track.created_at))}</small></div><div class="music-library-actions"><button type="button" class="secondary-button" data-community-play="${escapeHtml(track.id)}" ${track.signedUrl ? "" : "disabled"}>Play</button>${musicLibrary.isAdmin ? `<button type="button" class="danger-button" data-community-remove="${escapeHtml(track.id)}">Remove</button>` : ""}</div></article>`
+    ).join("") : '<p class="music-library-muted">No approved community tracks yet.</p>';
+    const mine = musicLibrary.user
+      ? musicLibrary.tracks.filter(track => track.status === "pending" && track.uploader_id === musicLibrary.user.id)
+      : [];
+    $("#music-my-submissions", root).classList.toggle("hidden", mine.length === 0);
+    $("#music-library-mine", root).innerHTML = mine.map(track =>
+      `<article class="music-track-row"><div><b>${escapeHtml(track.title)}</b><small>Pending moderator review · ${escapeHtml(track.license_name)} · ${escapeHtml(formatTrackDate(track.created_at))}</small></div><span class="music-track-pending">PENDING</span></article>`
+    ).join("");
+    const pending = musicLibrary.isAdmin ? musicLibrary.tracks.filter(track => track.status === "pending") : [];
+    $("#music-library-review", root).innerHTML = pending.length ? pending.map(track =>
+      `<article class="music-review-row"><div><b>${escapeHtml(track.title)}${track.artist ? ` · ${escapeHtml(track.artist)}` : ""}</b><small>Contributor ${escapeHtml(track.contributor_initial)} · ${escapeHtml(track.license_name)} · ${escapeHtml(formatTrackDate(track.created_at))}</small><small>${escapeHtml(track.license_reference)}</small>${track.signedUrl ? `<audio class="community-preview" controls preload="none" src="${escapeHtml(track.signedUrl)}" aria-label="Preview ${escapeHtml(track.title)}"></audio>` : ""}</div><div class="music-library-actions"><button type="button" class="secondary-button" data-community-approve="${escapeHtml(track.id)}">Approve</button><button type="button" class="danger-button" data-community-remove="${escapeHtml(track.id)}">Remove</button></div></article>`
+    ).join("") : '<p class="music-library-muted">No pending submissions.</p>';
+  }
+  function formatTrackDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "date unavailable" : date.toLocaleDateString();
+  }
+  async function submitCommunityTrack(event, root) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const file = fields.get("audioFile");
+    const maxSize = 20 * 1024 * 1024;
+    const allowedTypes = ["audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm", "audio/aac", "audio/flac"];
+    if (!(file instanceof File) || !file.size || file.size > maxSize || !allowedTypes.includes(file.type)) {
+      setMusicLibraryNotice(root, "Choose a supported audio file smaller than 20 MB.", true);
+      return;
+    }
+    if (!musicLibrary.user || fields.get("rightsConfirmed") !== "on") {
+      setMusicLibraryNotice(root, "Sign in and confirm your public-streaming rights before submitting.", true);
+      return;
+    }
+    const extension = file.name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "audio";
+    const storagePath = `${musicLibrary.user.id}/${crypto.randomUUID()}.${extension}`;
+    setMusicLibraryNotice(root, "Uploading privately for review…");
+    const { error: uploadError } = await musicLibrary.client.storage.from("neom-music")
+      .upload(storagePath, file, { contentType: file.type, upsert: false });
+    if (uploadError) {
+      setMusicLibraryNotice(root, uploadError.message, true);
+      return;
+    }
+    const { error: insertError } = await musicLibrary.client.from("neom_music_tracks").insert({
+      title: String(fields.get("title")).trim(),
+      artist: String(fields.get("artist") || "").trim(),
+      contributor_initial: String(fields.get("initial")).trim().slice(0, 1),
+      license_name: String(fields.get("licenseName")).trim(),
+      license_reference: String(fields.get("licenseReference")).trim(),
+      rights_confirmed: true,
+      storage_path: storagePath,
+      uploader_id: musicLibrary.user.id,
+      status: "pending"
+    });
+    if (insertError) {
+      const { error: cleanupError } = await musicLibrary.client.storage.from("neom-music").remove([storagePath]);
+      setMusicLibraryNotice(root, cleanupError
+        ? `${insertError.message} Uploaded file cleanup also failed: ${cleanupError.message}`
+        : insertError.message, true);
+      return;
+    }
+    form.reset();
+    await refreshMusicLibrary(root, "Submitted privately. It will appear to everyone only after admin approval.");
+  }
+  async function reviewCommunityTrack(trackId, action, root) {
+    const track = musicLibrary.tracks.find(item => item.id === trackId);
+    if (!track || !musicLibrary.isAdmin || (action === "approve" && track.status !== "pending")) return;
+    setMusicLibraryNotice(root, action === "approve" ? "Approving track…" : "Removing track…");
+    if (action === "approve") {
+      const { error } = await musicLibrary.client.from("neom_music_tracks").update({
+        status: "approved", reviewed_at: new Date().toISOString(), reviewed_by: musicLibrary.user.id
+      }).eq("id", trackId);
+      if (error) {
+        setMusicLibraryNotice(root, error.message, true);
+        return;
+      }
+    } else {
+      const { error: storageError } = await musicLibrary.client.storage.from("neom-music").remove([track.storage_path]);
+      if (storageError) {
+        setMusicLibraryNotice(root, storageError.message, true);
+        return;
+      }
+      const { error } = await musicLibrary.client.from("neom_music_tracks").delete().eq("id", trackId);
+      if (error) {
+        setMusicLibraryNotice(root, `Stored audio was removed, but the record could not be deleted: ${error.message}`, true);
+        return;
+      }
+    }
+    await refreshMusicLibrary(root, action === "approve" ? "Track approved and now available to visitors." : "Track and stored audio removed.");
   }
   function openHelp() {
     openModal(`<div class="modal-kicker">THE ESSENTIALS</div><h2>How to play</h2><p>White moves first. Take turns moving one piece; capture your opponent’s king only by delivering checkmate.</p>
@@ -952,12 +1211,15 @@
   function setMusicTrack(index) {
     index = Number(index);
     if (index < 0 && !musicPresets[String(index)]) index = -2;
-    if (index >= 0 && !game.musicTracks[index]) index = -2;
+    const sharedTrack = index >= 2000 ? game.sharedMusicTracks[index - 2000] : null;
+    const track = index >= 2000
+      ? sharedTrack
+      : index >= 0 ? game.musicTracks[index] : null;
+    if (index >= 0 && !track) index = -2;
     stopAmbientMusic();
     game.musicIndex = index;
-    const track = index >= 0 ? game.musicTracks[index] : null;
-    game.musicUrl = track?.url || null;
-    game.musicName = track?.name || musicPresets[String(index)].name;
+    game.musicUrl = track?.signedUrl || track?.url || null;
+    game.musicName = track?.title || track?.name || musicPresets[String(index)].name;
     if (index < 0) {
       settings.musicTrack = index;
       persist();
@@ -1023,6 +1285,9 @@
         select.add(new Option(musicPresets[id].name, id));
       }
       game.musicTracks.forEach((track, index) => select.add(new Option(track.name, String(index))));
+      game.sharedMusicTracks.forEach((track, index) =>
+        select.add(new Option(`${track.title} · community`, String(2000 + index)))
+      );
       select.value = String(game.musicIndex);
     }
   }
@@ -1099,6 +1364,7 @@
   });
   $("#setup-music-track").addEventListener("change", e => setMusicTrack(Number(e.target.value)));
   $("#setup-music-toggle").addEventListener("click", toggleMusic);
+  $("#setup-community-music").addEventListener("click", openMusicLibrary);
   $("#music-upload").addEventListener("change", handleMusicUpload);
   $$(".time-chip").forEach(button => button.addEventListener("click", () => {
     applyTimeChoice(button.dataset.time);
@@ -1156,4 +1422,5 @@
   showMusicStatus(musicStatusText());
   syncMusicToggle();
   renderAll(); startClock();
+  initializeMusicLibrary();
 })();

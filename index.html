@@ -59,6 +59,7 @@
             <label class="music-upload-label" for="music-upload">＋ ADD YOUR MUSIC FILES</label>
             <small class="setup-music-note">Three original music-pack loops included. Local files stay on your device.</small>
             <span id="setup-music-status" class="music-name" aria-live="polite"></span>
+            <button type="button" class="music-library-open" id="setup-community-music">COMMUNITY MUSIC · UPLOAD &amp; REVIEW</button>
           </div>
           <button class="primary-button" type="submit"><span>Enter the board</span><span class="button-arrow">↗</span></button>
           <div class="card-foot"><span>♙</span> YOUR SETTINGS STAY ON THIS DEVICE</div>
@@ -128,6 +129,8 @@
   <div id="effects-layer" aria-hidden="true"></div>
   <audio id="background-music" loop></audio>
   <input id="music-upload" type="file" accept="audio/*" multiple hidden>
-  <script src="chess.js?v=3"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js?v=1"></script>
+  <script src="chess.js?v=6"></script>
 </body>
 </html>
