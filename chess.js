@@ -825,7 +825,8 @@
           <label class="music-form-field">ARTIST / CREATOR<input name="artist" maxlength="100"></label>
           <label class="music-form-field">YOUR FIRST INITIAL<input name="initial" maxlength="1" minlength="1" autocomplete="off" required></label>
           <label class="music-form-field">LICENSE TYPE<select name="licenseName" required><option value="">Choose license or permission</option><option>Original — I own the recording and composition</option><option>Creative Commons license</option><option>Written permission from the rights holder</option><option>Other explicit redistribution license</option></select></label>
-          <label class="music-form-field">LICENSE / PERMISSION REFERENCE<textarea name="licenseReference" minlength="12" maxlength="1000" required placeholder="Link to the license or describe the written permission"></textarea></label>
+          <label class="music-form-field">LICENSE / PERMISSION REFERENCE<textarea name="licenseReference" minlength="12" maxlength="1000" required placeholder="Link to the license or describe written permission for public streaming"></textarea></label>
+          <p class="music-library-muted">A YouTube or streaming-page link alone is not permission to re-upload or stream music here.</p>
           <label class="music-form-field">AUDIO FILE · MAX 20 MB<input name="audioFile" type="file" accept="audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/webm,audio/aac,audio/flac" required></label>
           <label class="music-rights-check"><input name="rightsConfirmed" type="checkbox" required><span>I have rights to make this exact recording and its underlying composition available for public streaming, and the details above are accurate.</span></label>
           <button type="submit" class="primary-button">Submit for admin review</button>

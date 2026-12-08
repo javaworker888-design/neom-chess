@@ -39,6 +39,24 @@ $$;
 revoke all on function public.is_neom_music_admin() from public;
 grant execute on function public.is_neom_music_admin() to anon, authenticated;
 
+create or replace function public.neom_music_upload_quota_available()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    (select auth.uid()) is not null
+    and (select count(*) from public.neom_music_tracks
+      where uploader_id = (select auth.uid())) < 10
+    and (select count(*) from public.neom_music_tracks
+      where uploader_id = (select auth.uid()) and status = 'pending') < 3;
+$$;
+
+revoke all on function public.neom_music_upload_quota_available() from public;
+grant execute on function public.neom_music_upload_quota_available() to authenticated;
+
 alter table public.neom_music_admins enable row level security;
 alter table public.neom_music_tracks enable row level security;
 
@@ -69,10 +87,7 @@ create policy "Signed-in users can submit rights-cleared tracks for review"
     and reviewed_at is null
     and reviewed_by is null
     and storage_path like ((select auth.uid())::text || '/%')
-    and (select count(*) from public.neom_music_tracks
-      where uploader_id = (select auth.uid())) < 10
-    and (select count(*) from public.neom_music_tracks
-      where uploader_id = (select auth.uid()) and status = 'pending') < 3
+    and (select public.neom_music_upload_quota_available())
   );
 
 create or replace view public.neom_approved_music_tracks
@@ -114,10 +129,7 @@ create policy "Users can upload music into their own folder"
   with check (
     bucket_id = 'neom-music'
     and (storage.foldername(name))[1] = (select auth.uid())::text
-    and (select count(*) from public.neom_music_tracks
-      where uploader_id = (select auth.uid())) < 10
-    and (select count(*) from public.neom_music_tracks
-      where uploader_id = (select auth.uid()) and status = 'pending') < 3
+    and (select public.neom_music_upload_quota_available())
   );
 
 drop policy if exists "Approved music is playable and users can access their submissions" on storage.objects;
